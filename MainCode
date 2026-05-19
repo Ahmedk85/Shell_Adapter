@@ -1,0 +1,143 @@
+import os
+import platform
+import sys
+
+# 1. The Command Mapping Dictionary (The Top Admin Commands)
+# Format: "Generic/Intent Command": {"linux": "Linux Command", "powershell": "PowerShell Command"}
+COMMAND_DATABASE = {
+    # Network Configuration & Troubleshooting
+    "show_ip": {"linux": "ip a", "powershell": "Get-NetIPAddress"},
+    "show_interfaces": {"linux": "ip link show", "powershell": "Get-NetAdapter"},
+    "ping_host": {"linux": "ping -c 4", "powershell": "Ping-Legit"},  # Test connection
+    "trace_route": {"linux": "traceroute", "powershell": "Test-Connection -TraceRoute"},
+    "dns_lookup": {"linux": "dig", "powershell": "Resolve-DnsName"},
+    "reverse_dns": {"linux": "host", "powershell": "Resolve-DnsName"},
+    "active_connections": {"linux": "ss -tunlp", "powershell": "Get-NetTCPConnection"},
+    "arp_table": {"linux": "ip neigh", "powershell": "Get-NetNeighbor"},
+    "route_table": {"linux": "ip route", "powershell": "Get-NetRoute"},
+    "flush_dns": {"linux": "resolvectl flush-caches", "powershell": "Clear-DnsClientCache"},
+    
+    # System Information & Resource Monitoring
+    "system_info": {"linux": "uname -a", "powershell": "Get-ComputerInfo"},
+    "resource_usage": {"linux": "top", "powershell": "Get-Process | Sort-Object CPU -Descending"},
+    "disk_space": {"linux": "df -h", "powershell": "Get-Volume"},
+    "memory_usage": {"linux": "free -m", "powershell": "Get-CimInstance Win32_PhysicalMemory"},
+    "list_processes": {"linux": "ps aux", "powershell": "Get-Process"},
+    "kill_process": {"linux": "kill -9", "powershell": "Stop-Process -Id"},
+    "uptime": {"linux": "uptime", "powershell": "(Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime"},
+    
+    # File & Directory Management
+    "current_directory": {"linux": "pwd", "powershell": "Get-Location"},
+    "list_files": {"linux": "ls -la", "powershell": "Get-ChildItem -Force"},
+    "make_directory": {"linux": "mkdir -p", "powershell": "New-Item -ItemType Directory"},
+    "copy_file": {"linux": "cp -r", "powershell": "Copy-Item -Recurse"},
+    "move_file": {"linux": "mv", "powershell": "Move-Item"},
+    "delete_file": {"linux": "rm -rf", "powershell": "Remove-Item -Recurse -Force"},
+    "view_file": {"linux": "cat", "powershell": "Get-Content"},
+    "search_text": {"linux": "grep", "powershell": "Select-String"},
+    "head_file": {"linux": "head -n 10", "powershell": "Get-Content -Head 10"},
+    "tail_file": {"linux": "tail -n 10", "powershell": "Get-Content -Tail 10"},
+    
+    # User & Permission Management
+    "current_user": {"linux": "whoami", "powershell": "$env:USERNAME"},
+    "list_users": {"linux": "cut -d: -f1 /etc/passwd", "powershell": "Get-LocalUser"},
+    "change_owner": {"linux": "chown", "powershell": "Set-Acl"},
+    "change_permissions": {"linux": "chmod", "powershell": "Set-Acl"},
+    
+    # Security & Package Management
+    "update_system": {"linux": "sudo apt update && sudo apt upgrade -y", "powershell": "Update-Module"},
+    "install_package": {"linux": "sudo apt install", "powershell": "Install-Module"},
+    "firewall_status": {"linux": "sudo ufw status", "powershell": "Get-NetFirewallProfile"},
+    "environment_variables": {"linux": "printenv", "powershell": "Get-ChildItem Env:"},
+}
+
+# Legacy/Alternative mappings to catch manual inputs (e.g., typing 'ifconfig' or 'ipconfig')
+ALT_MAPPINGS = {
+    "ifconfig": "show_ip",
+    "ipconfig": "show_ip",
+    "ip a": "show_ip",
+    "ls": "list_files",
+    "dir": "list_files",
+    "grep": "search_text",
+    "select-string": "search_text",
+    "ping": "ping_host",
+    "traceroute": "trace_route",
+    "tracert": "trace_route",
+    "netstat": "active_connections",
+}
+
+def detect_environment():
+    """Detects whether the script is running on Linux or Windows."""
+    os_type = platform.system().lower()
+    if "windows" in os_type:
+        return "powershell"
+    elif "linux" in os_type or "darwin" in os_type: # treating macOS similarly for basic core utils
+        return "linux"
+    else:
+        return "linux" # Default fallback
+
+def translate_and_execute(user_input, current_os):
+    """Translates the command and provides the syntax for the running OS."""
+    cleaned_input = user_input.strip().lower()
+    target_key = None
+
+    # Check direct database keys first
+    if cleaned_input in COMMAND_DATABASE:
+        target_key = cleaned_input
+    # Check alternate shortcuts
+    elif cleaned_input in ALT_MAPPINGS:
+        target_key = ALT_MAPPINGS[cleaned_input]
+    else:
+        # Search inside the commands themselves to find a match
+        for key, platforms in COMMAND_DATABASE.items():
+            if cleaned_input == platforms["linux"].split()[0] or cleaned_input == platforms["powershell"].split()[0].lower():
+                target_key = key
+                break
+
+    if target_key:
+        translated_cmd = COMMAND_DATABASE[target_key][current_os]
+        alternative_os = "powershell" if current_os == "linux" else "linux"
+        alternative_cmd = COMMAND_DATABASE[target_key][alternative_os]
+        
+        print("\n" + "="*50)
+        print(f"🔹 Detected System: {current_os.upper()}")
+        print(f"🚀 Command to use:  \033[1;32m{translated_cmd}\033[0m")
+        print(f"💡 Equivalent on {alternative_os.upper()}: {alternative_cmd}")
+        print("="*50 + "\n")
+    else:
+        print(f"\n❌ Command '{user_input}' not found in the adapter database.\n")
+
+def display_table():
+    """Prints a clean cross-reference table for the administrator."""
+    print(f"\n{'INTENT / TASK':<25} | {'LINUX (BASH)':<35} | {'WINDOWS (POWERSHELL)':<35}")
+    print("-" * 100)
+    for intent, platforms in COMMAND_DATABASE.items():
+        print(f"{intent:<25} | {platforms['linux']:<35} | {platforms['powershell']:<35}")
+    print("\n")
+
+def main():
+    current_os = detect_environment()
+    
+    print("====================================================")
+    print("      SHELL ADAPTER - NET/SEC ADMIN TOOLBOARD       ")
+    print("====================================================")
+    print(f"Active System Environment Detected: {current_os.upper()}")
+    print("Type 'table' to see all mappings, or 'exit' to quit.\n")
+
+    while True:
+        try:
+            user_input = input("Admin-Shell-Adapter> ")
+            if user_input.strip().lower() == 'exit':
+                break
+            elif user_input.strip().lower() == 'table':
+                display_table()
+            elif not user_input.strip():
+                continue
+            else:
+                translate_and_execute(user_input, current_os)
+        except (KeyboardInterrupt, EOFError):
+            print("\nExiting Shell Adapter.")
+            sys.exit(0)
+
+if __name__ == "__main__":
+    main()
